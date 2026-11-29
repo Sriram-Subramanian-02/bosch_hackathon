@@ -2,9 +2,8 @@ import json
 import faiss
 
 import numpy as np
-import cohere
-from langchain.embeddings.cohere import CohereEmbeddings
-from sentence_transformers import SentenceTransformer
+import model_api as cohere
+from settings import EMBED_QUERY_MODEL, EMBED_DIMENSIONS
 
 from constants import COHERE_API_KEY_TABLES
 
@@ -17,7 +16,7 @@ def init_cache():
         faiss.IndexFlatL2: Initialized Faiss index.
     """
 
-    index = faiss.IndexFlatL2(1024)
+    index = faiss.IndexFlatL2(EMBED_DIMENSIONS)
     return index
 
 
@@ -85,6 +84,9 @@ class semantic_cache:
 
         self.json_file = json_file
         self.cache = retrieve_cache(self.json_file)
+        if self.cache["embeddings"]:
+            vectors = np.asarray(self.cache["embeddings"], dtype=np.float32).reshape(-1, EMBED_DIMENSIONS)
+            self.index.add(vectors)
 
     def query_cache(self, query):
         """
@@ -99,12 +101,12 @@ class semantic_cache:
 
         try:
             co = cohere.Client(api_key=COHERE_API_KEY_TABLES)
-            model = "embed-english-v3.0"
+            model = EMBED_QUERY_MODEL
             input_type = "search_query"
 
             query_emb = co.embed(texts=[f"{query}"], model=model, input_type=input_type)
 
-            query_emb = np.array(query_emb.embeddings)
+            query_emb = np.asarray(query_emb.embeddings, dtype=np.float32)
 
             D, I = self.index.search(query_emb, 1)
 
@@ -144,5 +146,5 @@ class semantic_cache:
         self.cache["image_id"].append(image_id)
         self.cache["pdf_pages"].append(pdf_pages)
 
-        self.index.add(np.array(query_embedding.embeddings))
+        self.index.add(np.asarray(query_embedding.embeddings, dtype=np.float32))
         store_cache(self.json_file, self.cache)

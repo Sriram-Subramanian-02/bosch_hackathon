@@ -4,3 +4,8 @@ _pycache_/
 *.pyc
 *.pyo
 *.pyd
+.venv*/
+__pycache__/
+.data/
+backups/
+manual_cache*.json

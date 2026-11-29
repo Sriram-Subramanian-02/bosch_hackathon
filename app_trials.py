@@ -6,7 +6,7 @@ import os
 
 from constants import USER_ID, SESSION_ID, pdf_mapping
 from databases.MongoDB.utils import insert_data, get_full_data, get_file_details
-from image_processing.image_summary import get_image_summary_roboflow
+from image_processing.image_summary import get_image_summary_cohere
 from services import get_response
 from utils import pdf_to_images
 
@@ -118,7 +118,7 @@ def main():
             with open(image_path, 'wb') as f:
                 f.write(image_bytes)
 
-            image_summary = get_image_summary_roboflow(image_path)
+            image_summary = get_image_summary_cohere(image_path)
 
             query = f"""{image_summary} - This is a summary of an image uploaded by the user, 
             with this data answer the following question {user_question}"""

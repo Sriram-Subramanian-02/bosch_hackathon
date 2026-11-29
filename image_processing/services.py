@@ -1,8 +1,9 @@
 import time
 
-import cohere
+import model_api as cohere
+from settings import EMBED_DOCUMENT_MODEL, COHERE_CHAT_MODEL
 from qdrant_client import models, QdrantClient
-from sentence_transformers.util import cos_sim
+from vector_utils import cos_sim
 
 from constants import COHERE_API_KEY_IMAGES
 from databases.QDrant.constants import (
@@ -28,6 +29,8 @@ def return_images_context(image_ids):
     """
 
     text_to_image_ids = dict()
+    if not image_ids:
+        return text_to_image_ids
 
     qdrant_client = QdrantClient(
         QDRANT_URL,
@@ -56,9 +59,12 @@ def return_images_context(image_ids):
         scroll_filter=models.Filter(should=should_filters, must=must_filters),
         limit=100,
     )[0]:
-        text_to_image_ids[i.payload["page_content"]] = i.payload["metadata"][
-            "image_ids"
-        ]
+        ids = i.payload["metadata"]["image_ids"]
+        # Rebuilt image-summary records carry one ID in a list. The selection
+        # prompt and MongoDB display lookup require a single filename.
+        text_to_image_ids[i.payload["page_content"]] = ids[0] if isinstance(ids, list) else ids
+
+    qdrant_client.close()
 
     return text_to_image_ids
 
@@ -86,6 +92,8 @@ def get_suitable_image(image_ids, query, query_emb, img_threshold=0.3):
     """
 
     text_to_image_ids = return_images_context(image_ids)
+    if not text_to_image_ids:
+        return None, None
     # for i in text_to_image_ids:
         # print(i)
         # print(text_to_image_ids[i])
@@ -93,9 +101,6 @@ def get_suitable_image(image_ids, query, query_emb, img_threshold=0.3):
     images_context_values = list(text_to_image_ids.keys())
 
     co = cohere.Client(api_key=COHERE_API_KEY_IMAGES)
-
-    model = "embed-english-v3.0"
-    input_type = "search_query"
 
     prompt = f"""
         Given a dictionary: {text_to_image_ids} and string: {query}, choose the key of the dictionary that is almost as close as possible to the string and return the value of the key in the dictionary.
@@ -106,7 +111,7 @@ def get_suitable_image(image_ids, query, query_emb, img_threshold=0.3):
     """
     time.sleep(1)
     co = cohere.Client(COHERE_API_KEY_IMAGES)
-    response = co.chat(message=prompt, model="command-r", temperature=0)
+    response = co.chat(message=prompt, model=COHERE_CHAT_MODEL, temperature=0)
     print("\n\n")
     print(f"answer from llm is: {response.text}")
     print("\n\n")
@@ -127,7 +132,7 @@ def get_suitable_image(image_ids, query, query_emb, img_threshold=0.3):
     if max_image_context is None:
         return None, None
 
-    image_emb = co.embed(texts=[max_image_context], model=model, input_type=input_type)
+    image_emb = co.embed(texts=[max_image_context], model=EMBED_DOCUMENT_MODEL, input_type="search_document")
     val = float(cos_sim(query_emb.embeddings, image_emb.embeddings)[0][0])
 
     print(f"\n\n\nImage similarity value is {val}\n\n\n")

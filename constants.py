@@ -3,9 +3,12 @@ import numpy as np
 
 USER_ID = np.random.randint(10, 100000)
 SESSION_ID = np.random.randint(10, 100000)
-COHERE_API_KEY_TEXT = "YqDdRwGjdbF1N4ybPERe22CUOVzpahrVlqd3JBPs"
-COHERE_API_KEY_IMAGES = "22XEk0Mtupvkeyh5rUeFQiYpGUkiRihpWajurshl"
-COHERE_API_KEY_TABLES = "BhfDMsxb0C6RKV7KDBZEzMjWg9extEUwPyeX3cdC"
+from settings import COHERE_API_KEY
+
+COHERE_API_KEY_TEXT = COHERE_API_KEY
+COHERE_API_KEY_IMAGES = COHERE_API_KEY
+COHERE_API_KEY_TABLES = COHERE_API_KEY
+
 
 pdf_mapping = {
     "Hyundai Exter": "hyundai_exter.pdf",
