@@ -1,6 +1,7 @@
 import os
 
-import cohere
+import model_api as cohere
+from settings import EMBED_QUERY_MODEL, COHERE_CHAT_MODEL, EMBED_DIMENSIONS
 import concurrent.futures
 
 from caching import semantic_cache
@@ -15,7 +16,7 @@ from utils import get_pdf_pages
 
 
 os.environ["COHERE_API_KEY"] = COHERE_API_KEY_TEXT
-semantic_cache = semantic_cache("manual_cache.json")
+semantic_cache = semantic_cache(f"manual_cache_{EMBED_QUERY_MODEL}_{EMBED_DIMENSIONS}.json")
 
 
 def get_response(query, threshold=0.35):
@@ -60,7 +61,7 @@ def get_response(query, threshold=0.35):
 
     co = cohere.Client(api_key=COHERE_API_KEY_TEXT)
 
-    model = "embed-english-v3.0"
+    model = EMBED_QUERY_MODEL
     input_type = "search_query"
 
     query_emb = co.embed(texts=[f"{query}"], model=model, input_type=input_type)
@@ -130,7 +131,7 @@ def get_response(query, threshold=0.35):
                 """
 
     co = cohere.Client(COHERE_API_KEY_TEXT)
-    response = co.chat(message=prompt, model="command-r", temperature=0)
+    response = co.chat(message=prompt, model=COHERE_CHAT_MODEL, temperature=0)
 
 
     if flag_probe:
@@ -165,6 +166,6 @@ def generalize_image_summary(response):
     """
 
     co = cohere.Client(COHERE_API_KEY_TABLES)
-    response = co.chat(message=prompt, model="command-r", temperature=0)
+    response = co.chat(message=prompt, model=COHERE_CHAT_MODEL, temperature=0)
 
     return response.text

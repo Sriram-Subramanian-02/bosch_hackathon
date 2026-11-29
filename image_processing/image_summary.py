@@ -3,7 +3,6 @@ import time
 from PIL import Image
 import requests
 
-import torch
 from qdrant_client import QdrantClient
 
 from databases.QDrant.constants import (
@@ -37,13 +36,18 @@ def get_image_context_from_QDrant(image_vector):
         api_key=QDRANT_API_KEY,
     )
 
-    search_result = qdrant_client.search(
+    search_result = qdrant_client.query_points(
         collection_name=QDRANT_IMAGE_COLLECTION_NAME,
-        query_vector=image_vector,
+        query=image_vector,
         limit=1,
-    )
+    ).points
+    qdrant_client.close()
+    if not search_result:
+        return None
 
     payloads = [hit.payload for hit in search_result]
+    if payloads[0].get("page_content"):
+        return payloads[0]["page_content"]
     print(payloads)
     image_id = payloads[0]["metadata"]["image_id"]
     image_context = return_images_context([image_id])
@@ -106,6 +110,8 @@ def get_image_summary_clip(image_bytes, image_format):
         str: The summary of the context for the most similar image found.
     """
 
+    import torch
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print("Loading Clip model")
     start_time = time.time()
@@ -133,3 +139,15 @@ def get_image_summary_clip(image_bytes, image_format):
     embedding = model.get_image_features(image)
     embedding_as_np = embedding.cpu().detach().numpy()
     return get_image_context_from_QDrant(embedding_as_np)
+
+
+def get_image_summary_cohere(image_path):
+    """Query the rebuilt Embed 5 image index with the same preprocessing."""
+    from pathlib import Path
+    from model_api import Client, image_data_uri
+    from settings import EMBED_QUERY_MODEL
+    vector = Client().embed(
+        images=[image_data_uri(Path(image_path).read_bytes())],
+        model=EMBED_QUERY_MODEL, input_type="search_query",
+    ).embeddings[0]
+    return get_image_context_from_QDrant(vector)

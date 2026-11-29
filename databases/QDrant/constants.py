@@ -1,6 +1,3 @@
-QDRANT_URL = (
-    "https://8803fa99-7551-4f88-84c3-e134c9bed5de.us-east4-0.gcp.cloud.qdrant.io:6333"
+from settings import (
+    QDRANT_URL, QDRANT_API_KEY, QDRANT_COLLECTION_NAME, QDRANT_IMAGE_COLLECTION_NAME,
 )
-QDRANT_API_KEY = "EFeN_UhdmAlDNYZHqJBUbZ88Nt7N0MkmvWLgM5Hs4ogNvExLMwNwdQ"
-QDRANT_COLLECTION_NAME = "owners_manual_chunks"
-QDRANT_IMAGE_COLLECTION_NAME = "owners_manual_images"

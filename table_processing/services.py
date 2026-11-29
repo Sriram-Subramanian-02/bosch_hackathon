@@ -1,8 +1,9 @@
 import json
 import pandas as pd
 
-import cohere
-from sentence_transformers.util import cos_sim
+import model_api as cohere
+from settings import EMBED_DOCUMENT_MODEL, COHERE_CHAT_MODEL
+from vector_utils import cos_sim
 
 from constants import COHERE_API_KEY_TABLES
 
@@ -27,9 +28,6 @@ def reconstruct_table(table_data, context, query, query_emb, table_threshold=0.5
                Returns (None, None) if the reconstruction is not valid or doesn't meet the similarity threshold.
     """
 
-    model = "embed-english-v3.0"
-    input_type = "search_query"
-
     prompt = f"""
         Reconstruct the table using this table data: {table_data}, question: {query} and context: {context}.
         Reconstruct only one element of table_data that is most similar to the question.
@@ -40,7 +38,7 @@ def reconstruct_table(table_data, context, query, query_emb, table_threshold=0.5
     """
 
     co = cohere.Client(COHERE_API_KEY_TABLES)
-    response = co.chat(message=prompt, model="command-r", temperature=0)
+    response = co.chat(message=prompt, model=COHERE_CHAT_MODEL, temperature=0)
     response = response.text
     print(response)
     if response == "" or response is None or response == "None":
@@ -60,7 +58,7 @@ def reconstruct_table(table_data, context, query, query_emb, table_threshold=0.5
         if len(data.keys()) <= 1:
             return None, None
 
-        table_emb = co.embed(texts=[json_string], model=model, input_type=input_type)
+        table_emb = co.embed(texts=[json_string], model=EMBED_DOCUMENT_MODEL, input_type="search_document")
         val = float(cos_sim(query_emb.embeddings, table_emb.embeddings)[0][0])
         print(val)
         if val < table_threshold:

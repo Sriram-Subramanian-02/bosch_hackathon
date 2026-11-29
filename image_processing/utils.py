@@ -1,5 +1,4 @@
 import base64
-from transformers import CLIPProcessor, CLIPModel
 
 
 def encode_image(image_path):
@@ -27,6 +26,8 @@ def load_clip_model(file_path="models"):
     Returns:
         Tuple[CLIPModel, CLIPProcessor]: The loaded CLIP model and processor.
     """
+
+    from transformers import CLIPProcessor, CLIPModel
 
     model_ID = "openai/clip-vit-base-patch32"
 

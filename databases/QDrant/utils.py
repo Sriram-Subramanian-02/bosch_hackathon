@@ -1,6 +1,7 @@
 from qdrant_client import models, QdrantClient
 
 from databases.QDrant.constants import QDRANT_URL, QDRANT_API_KEY
+from settings import EMBED_DIMENSIONS
 
 
 def create_collection(collection_name):
@@ -18,7 +19,7 @@ def create_collection(collection_name):
 
     client.create_collection(
         collection_name=f"{collection_name}",
-        vectors_config=models.VectorParams(size=1024, distance=models.Distance.COSINE),
+        vectors_config=models.VectorParams(size=EMBED_DIMENSIONS, distance=models.Distance.COSINE),
     )
 
 

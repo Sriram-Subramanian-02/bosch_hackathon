@@ -1,7 +1,8 @@
 import time
 
-import cohere
-from sentence_transformers.util import cos_sim
+import model_api as cohere
+from settings import EMBED_DOCUMENT_MODEL
+from vector_utils import cos_sim
 
 from constants import COHERE_API_KEY_TEXT
 
@@ -24,8 +25,8 @@ def check_probing_conditions(context_list, query_emb, threshold):
     """
 
     co = cohere.Client(api_key=COHERE_API_KEY_TEXT)
-    model = "embed-english-v3.0"
-    input_type = "search_query"
+    model = EMBED_DOCUMENT_MODEL
+    input_type = "search_document"
 
     time.sleep(1)
     res = co.embed(texts=context_list, model=model, input_type=input_type)
