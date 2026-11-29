@@ -118,41 +118,63 @@ unrelated images, and verifies every stored image's checksum. Repeating it is
 safe. Its report is `.data/mongo-image-restore-report.json`. Chat history is
 stored separately in `bosch.chat_history_v1`.
 
-## Project Description
-This application utilizes an LLM to process user queries and provide informative answers. It leverages RAG techniques to:
+## Technical concepts and active pipeline
 
-Retrieve relevant textual content (including tables) from a Vector Database.
-Generate responses that are both accurate and relevant to the user's intent.
-Employ probing questions to gain further context and refine understanding of the user's prompt.
-The application strives to deliver responses within a minute of receiving a user query.
+This repository is the **Streamlit application and ingestion toolkit**. The separate [Next.js + FastAPI app](https://github.com/Sriram-Subramanian-02/bosch-manual-assistant) shares the rebuilt Qdrant collections and MongoDB display images, but has its own retrieval path and conversation collections. Runtime behavior differs between the apps.
 
-## Features
-Access and process textual data and tables.
-Leverage LLM capabilities for response generation.
-Utilize RAG techniques for enhanced retrieval and response accuracy.
-Incorporate probing questions for improved user query clarity.
-Aim for sub-minute response latency.
-Includes a basic user interface for a chat-style Q&A experience.
+### Retrieval-augmented generation (RAG)
 
-## Dependencies
-This project relies on specific libraries and frameworks for LLM access, Vector Database interaction, and UI development. Refer to the requirements.txt file for a detailed list.
+RAG retrieves relevant manual passages before asking a language model to answer. It supplies evidence at request time; it does not train the answer model on the manuals.
 
-## Installation: 
-Clone this repository:
-```
-git clone https://github.com/Sriram-Subramanian-02/bosch_hackathon
-```
-## Install required dependencies:
-```
-pip install -r requirements.txt
-```
-## Run the application locally
-```
-streamlit run app.py
-```
+The active Streamlit path in [services.py](services.py) is:
 
-## License
-This project is licensed under the [License Name] license. See the LICENSE file for details.
+1. Add previous probing questions to the current query, when available.
+2. Check the **semantic answer cache**: a FAISS `IndexFlatL2` index plus a local JSON file can reuse a previous answer for a sufficiently similar embedded question. The configured threshold is 0.15 on FAISS's squared L2 distance. This is separate from the ingestion SQLite embedding cache.
+3. On a cache miss, `normal_retriever` embeds the query and retrieves the top 10 passages from the shared Qdrant document collection. Vehicle metadata travels with the passages, but this path does not apply the Next.js app's per-vehicle filters or reserved retrieval capacity.
+4. In parallel, select a candidate image, assess whether the passages support an answer, and reconstruct relevant tables. These paths use model calls and embedding-similarity thresholds: 0.3 for image selection, 0.35 for probing, and 0.5 for reconstructed tables. They are heuristic checks, not calibrated confidence scores or a dedicated reranking model.
+5. Generate an answer or ask probing questions when supporting context is insufficient. Successful non-probing answers enter the semantic cache. PDF references retain the original manual and page.
 
-## Deployed URL
-https://boschhackathon.streamlit.app/
+The active prompt currently resets full chat history to `None`; accumulated probing history affects the retrieval query. The new FastAPI app instead passes bounded recent conversation messages into answer generation.
+
+### Query rewriting, RRF, HyDE and reranking
+
+[retrieval_augmented_generation/retriever.py](retrieval_augmented_generation/retriever.py) includes an **optional `rrf_retriever` helper**. It generates three related search questions, keeps the original question, retrieves for each, then applies Reciprocal Rank Fusion. However, **Streamlit's `services.py` currently calls `normal_retriever`**, so the helper is not part of its active chat path.
+
+RRF combines ranked result lists: a document gets a contribution of `1 / (k + rank)` from each list containing it, with `k=60`. Documents appearing high in several lists rise in the combined order. The legacy helper uses zero-based ranks and identifies documents by content plus metadata. The new FastAPI implementation uses one-based ranks, Qdrant point IDs and separate fusion per vehicle; see that repository's README for its active behavior.
+
+For example, “What pressure should my Nexon's tyres have?” can be rewritten as “Tata Nexon recommended cold tyre inflation pressure.” This is **multi-query expansion**. It is not [HyDE](https://arxiv.org/abs/2212.10496), which generates a hypothetical answer/document and embeds it as the search representation. No HyDE implementation is active here.
+
+RRF changes candidate order through rank aggregation. A dedicated [reranking model](https://docs.cohere.com/docs/rerank) instead scores the relevance of each question–passage pair after retrieval. Neither app currently calls a dedicated Cohere Rerank/cross-encoder model. The active retrieval uses dense embedding similarity, without a BM25/lexical retrieval branch.
+
+### Chunking and embeddings
+
+The maintained [rebuild_index.py](rebuild_index.py) uses **character-bounded splitting with overlap**, not semantic chunking: text chunks are at most 3,500 characters with 300 characters of overlap. Metadata retains vehicle names, zero-based PDF pages, chunk type and associated image IDs. Tables and existing image summaries from the CSV extraction are also indexed.
+
+**Semantic chunking** uses changes in embedding similarity to choose boundaries between topics. It appears in the historical notebooks, including [SemanticChunking_and_RAGFusion.ipynb](notebooks/SemanticChunking_and_RAGFusion.ipynb) and [chunking_extracted_data.ipynb](notebooks/chunking_extracted_data.ipynb), which experiment with LangChain's `SemanticChunker` and percentile thresholds. Their presence does not mean the current rebuilt index uses semantic boundaries.
+
+The maintained index uses Cohere `embed-v5.0-pro` document/image embeddings and `embed-v5.0-fast` query embeddings in the same 2,048-dimensional space, with cosine similarity. `search_document` and `search_query` distinguish the input roles. The source inventory produces 1,332 text, 206 table and 2,953 image-description points in `owners_manual_chunks`, plus 2,953 visual embeddings in `owners_manual_images`. Existing CSV image summaries are reused; the rebuild does not regenerate their descriptions.
+
+### How images are stored and retrieved
+
+There are two distinct representations of an illustration:
+
+- **Search representation:** Qdrant stores its visual embedding in `owners_manual_images`, and its text description in `owners_manual_chunks`. Payloads include the vehicle, original PDF page and image ID.
+- **Display representation:** MongoDB `bosch.images_v1` stores the actual normalized RGB PNG as a base64 string in `encoded_val`. The `file_name` field matches the image IDs in Qdrant metadata. A vector itself cannot reconstruct the original image.
+
+For a **text question**, retrieved passages supply candidate image IDs. Streamlit fetches their descriptions, asks the model to select a suitable illustration, and applies an embedding-similarity check before fetching its display bytes from MongoDB.
+
+For an **uploaded image**, the active Cohere path normalizes and embeds the image, finds the nearest visual embedding in Qdrant, and uses the matching manual image's description for the question-answering flow. This retrieves a similar manual illustration; it is not direct visual diagnosis. Roboflow/CLIP helpers and notebooks remain historical paths rather than the maintained Embed 5 route.
+
+Original PDF pages are another source: the UI renders the actual handbook pages for checking citations and extraction errors. Those pages come from the PDFs, not from decoding vector embeddings. The Streamlit deployment uses the root `packages.txt` to install Poppler; the new FastAPI app renders pages with PyMuPDF.
+
+### Notebook map
+
+| Notebook | Purpose |
+| --- | --- |
+| [unstructured_pdf.ipynb](notebooks/unstructured_pdf.ipynb) | PDF extraction experiments |
+| [chunking_extracted_data.ipynb](notebooks/chunking_extracted_data.ipynb) | Semantic chunking experiments |
+| [SemanticChunking_and_RAGFusion.ipynb](notebooks/SemanticChunking_and_RAGFusion.ipynb) | Semantic chunking and query-fusion experiments |
+| [fusion_and_probing.ipynb](notebooks/fusion_and_probing.ipynb) | Multi-query RRF and clarification experiments |
+| [image_embeddings.ipynb](notebooks/image_embeddings.ipynb) | Historical image embedding experiments |
+
+Use the maintained scripts above for rebuilding and restoring data. Notebook models, paths and credentials need review before reuse. Neither notebook experiments nor a successful retrieval guarantee correct specifications; check original pages when tables, units, variants or load conditions are ambiguous.
